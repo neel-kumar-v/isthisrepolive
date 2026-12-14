@@ -37,12 +37,12 @@ export function Header({
           className="-ml-2 gap-1.5 px-2"
           onClick={onClear}
           size="sm"
-          title="Liveliness — back to search"
+          title="Back to search"
           type="button"
           variant="ghost"
         >
           <Activity aria-hidden="true" />
-          <span className="font-semibold">Liveliness</span>
+          <span className="font-semibold">Is this repo live?</span>
         </Button>
 
         <div className="order-last w-full sm:order-none sm:w-auto sm:max-w-sm sm:flex-1 sm:pl-1">

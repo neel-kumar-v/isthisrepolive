@@ -1,4 +1,4 @@
-# Liveliness
+# Is this repo live?
 
 A small dashboard that answers one question: **is this GitHub project still
 maintained?**
@@ -82,7 +82,7 @@ repository data you need **no scopes at all**:
 3. Name it anything (e.g. `liveliness`), leave every scope checkbox unchecked,
    and click **Generate token**.
 4. Copy the `ghp_…` token immediately — GitHub only shows it once.
-5. In Liveliness, open **GitHub token (optional)** under the search bar and
+5. On the site, open **GitHub token (optional)** under the search bar and
    paste it. It is stored only in your browser's `localStorage` and sent only
    to `api.github.com`. Revoke it anytime on the same settings page.
 

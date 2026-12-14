@@ -187,8 +187,8 @@ export function App() {
 
   useEffect(() => {
     document.title = report
-      ? `${report.meta.fullName} · Liveliness`
-      : "Liveliness — GitHub repo health"
+      ? `${report.meta.fullName} · Is this repo live?`
+      : "Is this repo live?"
   }, [report])
 
   const handleTokenChange = useCallback((value: string) => {

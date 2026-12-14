@@ -20,7 +20,7 @@ class AppErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("Liveliness failed to render:", error, info.componentStack)
+    console.error("App failed to render:", error, info.componentStack)
     this.setState({ componentStack: (info.componentStack ?? "").trim() })
   }
 
@@ -33,7 +33,7 @@ class AppErrorBoundary extends Component<
         .join("\n")
       return (
         <div style={{ padding: 24, fontFamily: "sans-serif", maxWidth: 900 }}>
-          <h1 style={{ fontSize: 18 }}>Liveliness hit an error</h1>
+          <h1 style={{ fontSize: 18 }}>Something went wrong</h1>
           <p style={{ fontSize: 14, fontWeight: 600 }}>{error.message}</p>
           <p style={{ fontSize: 14 }}>
             Try a hard refresh (Ctrl+Shift+R). If it persists, screenshot this

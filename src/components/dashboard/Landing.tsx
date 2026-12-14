@@ -45,7 +45,7 @@ export function Landing({
               <Activity className="size-5" aria-hidden="true" />
             </span>
             <h1 className="text-2xl font-semibold tracking-tight">
-              Liveliness
+              Is this repo live?
             </h1>
           </div>
         </header>

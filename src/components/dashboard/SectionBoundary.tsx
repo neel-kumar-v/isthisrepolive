@@ -12,7 +12,7 @@ export class SectionBoundary extends Component<
   }
 
   componentDidCatch(error: Error) {
-    console.error(`Liveliness ${this.props.label} failed to render:`, error)
+    console.error(`${this.props.label} failed to render:`, error)
   }
 
   render() {
