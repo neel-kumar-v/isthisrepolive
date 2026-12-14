@@ -294,21 +294,7 @@ function StarHistoryChart({ report }: { report: RepoReport }) {
         </div>
       ) : null}
       {data.length >= 2 ? (
-        <div className="[&_svg]:[filter:url(#star-rough)]">
-          <svg aria-hidden="true" className="absolute h-0 w-0">
-            <defs>
-              <filter id="star-rough" x="-5%" y="-5%" width="110%" height="110%">
-                <feTurbulence
-                  baseFrequency="0.02"
-                  numOctaves="2"
-                  result="noise"
-                  seed="7"
-                  type="fractalNoise"
-                />
-                <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.5" />
-              </filter>
-            </defs>
-          </svg>
+        <div>
           <AreaChart
             aspectRatio="2.2 / 1"
             data={data}
@@ -320,7 +306,7 @@ function StarHistoryChart({ report }: { report: RepoReport }) {
               fill="var(--chart-1)"
               fillOpacity={0.18}
               stroke="var(--chart-1)"
-              strokeWidth={2.5}
+              strokeWidth={2}
             />
             <XAxis numTicks={6} />
             <ChartTooltip
