@@ -9,7 +9,7 @@ import {
 
 import { Badge } from "@/components/ui/badge"
 import { motion } from "motion/react"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 import {
   Tabs,
@@ -433,6 +433,30 @@ export function RepoLists({ report }: { report: RepoReport }) {
   const [activeTab, setActiveTab] = useState("commits")
   const contentRef = useRef<HTMLDivElement>(null)
   const prevHeightRef = useRef<number | undefined>(undefined)
+  const listWrapRef = useRef<HTMLDivElement>(null)
+  const [indicator, setIndicator] = useState({ x: 0, width: 0 })
+
+  // Single sliding indicator measured from the active trigger: animates
+  // x/width between tabs and never flashes on the destination tab first.
+  useLayoutEffect(() => {
+    const measure = () => {
+      const root = listWrapRef.current
+      if (!root) return
+      const triggers =
+        root.querySelectorAll<HTMLElement>('[data-slot="tabs-trigger"]')
+      const idx = tabs.findIndex((t) => t.value === activeTab)
+      const el = triggers[idx]
+      if (!el) return
+      setIndicator((prev) =>
+        prev.x === el.offsetLeft && prev.width === el.offsetWidth
+          ? prev
+          : { x: el.offsetLeft, width: el.offsetWidth }
+      )
+    }
+    measure()
+    window.addEventListener("resize", measure)
+    return () => window.removeEventListener("resize", measure)
+  }, [activeTab, tabs])
 
   // Measure the outgoing panel first so the incoming one animates from its
   // height instead of collapsing to 0 (which yanks scroll position), and
@@ -454,9 +478,9 @@ export function RepoLists({ report }: { report: RepoReport }) {
   return (
     <div className="pt-1">
       <Tabs onValueChange={handleTabChange} value={activeTab}>
-        <div className="px-4">
+        <div className="relative px-4" ref={listWrapRef}>
           <TabsList
-            className="w-full justify-start overflow-x-auto pb-1.5 [mask-image:linear-gradient(to_right,black_calc(100%-28px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="w-full justify-start overflow-x-auto pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             variant="line"
           >
             {tabs.map((tab) => (
@@ -467,16 +491,16 @@ export function RepoLists({ report }: { report: RepoReport }) {
               >
                 {tab.label}
                 <CountBadge value={tab.count} />
-                {activeTab === tab.value ? (
-                  <motion.span
-                    className="absolute inset-x-0 -bottom-[6px] h-[1.5px] bg-primary"
-                    layoutId="repo-tab-indicator"
-                    transition={{ type: "spring", stiffness: 500, damping: 40 }}
-                  />
-                ) : null}
               </TabsTrigger>
             ))}
           </TabsList>
+          <motion.span
+            aria-hidden="true"
+            animate={{ width: indicator.width, x: indicator.x }}
+            className="absolute bottom-[2px] left-0 h-[1.5px] bg-primary"
+            initial={false}
+            transition={{ type: "spring", stiffness: 500, damping: 40 }}
+          />
         </div>
 
         <div ref={contentRef}>

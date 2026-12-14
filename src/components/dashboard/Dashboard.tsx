@@ -1,5 +1,7 @@
 import type { RepoReport } from "@/lib/types"
 
+import { ChartConfigProvider } from "@/components/charts/chart-config-context"
+
 import { Charts } from "./Charts"
 import { NetworkGraph } from "./NetworkGraph"
 import { RepoHeader } from "./RepoHeader"
@@ -23,7 +25,11 @@ export function Dashboard({
       </SectionBoundary>
       <StatGrid report={report} />
       <SectionBoundary label="Charts">
-        <Charts report={report} />
+        <ChartConfigProvider
+          value={{ tooltipSpring: { stiffness: 900, damping: 55 } }}
+        >
+          <Charts report={report} />
+        </ChartConfigProvider>
       </SectionBoundary>
       {(report.branches ?? []).some((lane) => lane.commits.length > 0) ? (
         <SectionBoundary label="Network graph">

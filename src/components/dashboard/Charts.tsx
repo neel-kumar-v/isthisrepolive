@@ -104,6 +104,7 @@ function ActivityChart({ monthly }: { monthly: RepoReport["monthly"] }) {
           />
           <XAxis numTicks={6} />
           <ChartTooltip
+            damping={0}
             rows={(point) => [
               {
                 color: "var(--chart-1)",
@@ -189,6 +190,7 @@ function PullRequestChart({ monthly }: { monthly: RepoReport["monthly"] }) {
               scaleTime function and throws "xScale is not a function" here. */}
           <BarXAxis maxLabels={6} />
           <ChartTooltip
+            damping={0}
             rows={(point) => [
               {
                 color: "var(--chart-1)",
@@ -247,6 +249,7 @@ function StarGrowthChart({ report }: { report: RepoReport }) {
           <Line dataKey="stars" stroke="var(--chart-2)" />
           <XAxis numTicks={5} />
           <ChartTooltip
+            damping={0}
             rows={(point) => [
               {
                 color: "var(--chart-2)",
