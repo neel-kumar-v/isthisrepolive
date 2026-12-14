@@ -59,6 +59,7 @@ interface HoveredCommit {
 
 export function NetworkGraph({ branches }: { branches: BranchLane[] }) {
   const [hovered, setHovered] = useState<HoveredCommit | null>(null)
+  const [highlightedLane, setHighlightedLane] = useState<string | null>(null)
   const { lanes, geometry, placedByLane, mergeConnectors } = useMemo(() => {
     const withCommits = branches.filter((lane) => lane.commits.length > 0)
     // Default lane on top; other lanes by most recent fork (first commit) first.
@@ -172,8 +173,13 @@ export function NetworkGraph({ branches }: { branches: BranchLane[] }) {
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         {lanes.map((lane, index) => (
           <span
-            className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+            className="inline-flex cursor-default items-center gap-1.5 rounded text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             key={lane.name}
+            onBlur={() => setHighlightedLane(null)}
+            onFocus={() => setHighlightedLane(lane.name)}
+            onMouseEnter={() => setHighlightedLane(lane.name)}
+            onMouseLeave={() => setHighlightedLane(null)}
+            tabIndex={0}
           >
             <span
               aria-hidden="true"
@@ -245,7 +251,18 @@ export function NetworkGraph({ branches }: { branches: BranchLane[] }) {
 
         {/* Merge connectors (drawn under dots) */}
         {mergeConnectors.map((connector, index) => (
-          <g key={`merge-${index}`}>
+          <g
+            key={`merge-${index}`}
+            style={{
+              opacity:
+                highlightedLane &&
+                lanes[connector.fromLane]?.name !== highlightedLane &&
+                lanes[connector.toLane]?.name !== highlightedLane
+                  ? 0.15
+                  : 1,
+              transition: "opacity 150ms ease",
+            }}
+          >
             <line
               opacity={0.7}
               stroke={connector.color}
@@ -272,7 +289,14 @@ export function NetworkGraph({ branches }: { branches: BranchLane[] }) {
           const lastX = placed[placed.length - 1]?.x ?? firstX
           const tipLabelAnchor = lastX > plotX1 - 130 ? "end" : "middle"
           return (
-            <g key={lane.name}>
+            <g
+              key={lane.name}
+              style={{
+                opacity:
+                  highlightedLane && highlightedLane !== lane.name ? 0.18 : 1,
+                transition: "opacity 150ms ease",
+              }}
+            >
               {/* Fork connector from the default lane down to this lane */}
               {laneIndex > 0 ? (
                 <line

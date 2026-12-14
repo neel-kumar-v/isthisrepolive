@@ -673,7 +673,7 @@ async function fetchStargazers(
 // 10 minutes makes repeat views (back button, re-search, remount) free.
 // Tradeoff: data can be up to TTL stale; key includes auth state because an
 // unauthenticated report lacks star-growth timestamps a token would unlock.
-const REPORT_CACHE_PREFIX = "liveliness:report:v12:"
+const REPORT_CACHE_PREFIX = "liveliness:report:v14:"
 const REPORT_CACHE_TTL_MS = 10 * 60 * 1000
 
 function reportCacheKey(ref: RepoRef, hasToken: boolean): string {
@@ -1225,13 +1225,13 @@ export async function fetchRepoReport(
     starGrowth
   )
 
-  // Accurate quarterly PR/issue totals from the Search API, distributed
-  // into months proportionally to the sampled shape above. List samples
-  // alone only reach back a few months on high-velocity repos (200 closed
-  // PRs can span weeks), which made older months look empty. Search is a
-  // separate rate bucket (10/min unauthenticated, 30/min with a token):
-  // run in small sequential batches and fall back to sampled counts for
-  // any quarter/series whose query fails (e.g. secondary rate limit).
+  // Accurate monthly PR/issue totals from the Search API (one query per
+  // series per month). List samples alone only reach back a few months on
+  // high-velocity repos (200 closed PRs can span weeks), which made older
+  // months look empty. Search is a separate rate bucket (10/min
+  // unauthenticated, 30/min with a token): run newest-first in small
+  // sequential batches, stop at the first rate limit, and fall back to
+  // sampled counts for months/series whose query never ran.
   {
     const last12 = monthly.slice(-12)
     type SeriesKey = "prOpened" | "prMerged" | "issuesOpened" | "issuesClosed"
@@ -1245,37 +1245,71 @@ export async function fetchRepoReport(
       { key: "prOpened", q: (a, b) => `repo:${canonicalFullName} is:pr created:${a}..${b}` },
       { key: "prMerged", q: (a, b) => `repo:${canonicalFullName} is:pr is:merged merged:${a}..${b}` },
     ]
-    interface QuarterQuery {
+    interface MonthQuery {
       series: SeriesKey
-      bucket: number
+      monthIndex: number
       range: string
     }
-    const queries: QuarterQuery[] = []
-    // Series-major, newest quarter first within each series (see above).
-    for (const def of seriesDefs) {
-      for (const bucket of [3, 2, 1, 0]) {
-        const first = last12[bucket * 3]
-        const last = last12[bucket * 3 + 2]
-        if (!first || !last) continue
-        const lastDate = new Date(last.month)
-        const endIso = new Date(
-          Date.UTC(lastDate.getUTCFullYear(), lastDate.getUTCMonth() + 1, 0)
-        )
-          .toISOString()
-          .slice(0, 10)
-        queries.push({
-          series: def.key,
-          bucket,
-          range: def.q(first.month, endIso),
-        })
+    const queries: MonthQuery[] = []
+    const totals = new Map<string, number>()
+
+    // Past-month search totals are immutable, so cache them in
+    // localStorage forever: depth accumulates across loads (each load
+    // spends its fresh search bucket on the newest still-missing months)
+    // until the full year is exact, token or not.
+    const searchCacheKey = (series: SeriesKey, month: string) =>
+      `liveliness:search:v1:${canonicalFullName.toLowerCase()}:${series}:${month}`
+    const currentMonth = now.toISOString().slice(0, 7)
+    const readCachedTotal = (series: SeriesKey, month: string) => {
+      if (month.slice(0, 7) >= currentMonth) return undefined
+      try {
+        if (typeof localStorage === "undefined") return undefined
+        const raw = localStorage.getItem(searchCacheKey(series, month))
+        if (raw === null) return undefined
+        const value = Number(raw)
+        return Number.isFinite(value) ? value : undefined
+      } catch {
+        return undefined
+      }
+    }
+    const writeCachedTotal = (series: SeriesKey, month: string, total: number) => {
+      try {
+        if (typeof localStorage === "undefined") return
+        localStorage.setItem(searchCacheKey(series, month), String(total))
+      } catch {
+        // Best-effort only.
       }
     }
 
-    const totals = new Map<string, number>()
+    // Month-major, newest month first: if the search bucket empties
+    // mid-run, the most recent months (the right edge of the charts) keep
+    // exact totals and older months fall back to sampled counts.
+    for (let monthIndex = last12.length - 1; monthIndex >= 0; monthIndex--) {
+      const point = last12[monthIndex]
+      if (!point) continue
+      const date = new Date(point.month)
+      const endIso = new Date(
+        Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)
+      )
+        .toISOString()
+        .slice(0, 10)
+      for (const def of seriesDefs) {
+        const cached = readCachedTotal(def.key, point.month)
+        if (cached !== undefined) {
+          totals.set(`${def.key}:${monthIndex}`, cached)
+        } else {
+          queries.push({
+            series: def.key,
+            monthIndex,
+            range: def.q(point.month, endIso),
+          })
+        }
+      }
+    }
     let searchRateLimited = false
-    for (let i = 0; i < queries.length; i += 4) {
+    for (let i = 0; i < queries.length; i += 6) {
       if (searchRateLimited || opts?.signal?.aborted) break
-      const chunk = queries.slice(i, i + 4)
+      const chunk = queries.slice(i, i + 6)
       const results = await Promise.allSettled(
         chunk.map((query) => searchQuery(query.range))
       )
@@ -1286,7 +1320,11 @@ export async function fetchRepoReport(
           result.status === "fulfilled" &&
           typeof result.value.data?.total_count === "number"
         ) {
-          totals.set(`${query.series}:${query.bucket}`, result.value.data.total_count)
+          totals.set(`${query.series}:${query.monthIndex}`, result.value.data.total_count)
+          const point = last12[query.monthIndex]
+          if (point) {
+            writeCachedTotal(query.series, point.month, result.value.data.total_count)
+          }
         } else if (
           result.status === "rejected" &&
           result.reason instanceof GitHubApiError &&
@@ -1299,37 +1337,18 @@ export async function fetchRepoReport(
 
     if (totals.size > 0) {
       for (const def of seriesDefs) {
-        for (let bucket = 0; bucket < 4; bucket++) {
-          const total = totals.get(`${def.key}:${bucket}`)
-          if (total === undefined) continue
-          const points = last12.slice(bucket * 3, bucket * 3 + 3)
-          const sampledSum = points.reduce((sum, p) => sum + p[def.key], 0)
-          if (sampledSum > 0) {
-            // Blend proportional-to-sample with an even split so a quarter
-            // whose sampled items happen to cluster in one month does not
-            // zero out its sibling months.
-            let assigned = 0
-            points.forEach((point, idx) => {
-              if (idx === points.length - 1) {
-                point[def.key] = total - assigned
-              } else {
-                const proportional = (total * point[def.key]) / sampledSum
-                const even = total / points.length
-                point[def.key] = Math.round(0.5 * proportional + 0.5 * even)
-                assigned += point[def.key]
-              }
-            })
-          } else {
-            const base = Math.floor(total / points.length)
-            points.forEach((point, idx) => {
-              point[def.key] =
-                idx === points.length - 1 ? total - base * (points.length - 1) : base
-            })
-          }
-        }
+        last12.forEach((point, idx) => {
+          const total = totals.get(`${def.key}:${idx}`)
+          if (total !== undefined) point[def.key] = total
+        })
       }
       warnings.push(
-        "Monthly PR and issue counts use GitHub Search totals per quarter, split across months using sampled items"
+        "Monthly PR and issue counts use GitHub Search totals per month where quota allows, otherwise sampled items"
+      )
+    }
+    if (searchRateLimited && !opts?.token) {
+      warnings.push(
+        "Some monthly issue/PR counts are sampled because the unauthenticated Search quota (10/min) ran out. Add a GitHub token for full 12-month history in one load (past months are then cached automatically)"
       )
     }
 

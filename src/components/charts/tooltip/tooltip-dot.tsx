@@ -82,12 +82,13 @@ function AnimatedRingDot({
   const animatedY = useSpring(y, effectiveSpring);
   const side = halfExtent * 2;
   const rx = ringCornerRadius(halfExtent, cornerRadiusFraction);
-  const rectX = useTransform(animatedX, (value) => value - halfExtent);
-  const rectY = useTransform(animatedY, (value) => value - halfExtent);
 
   animatedX.set(x);
   animatedY.set(y);
 
+  // Position via CSS transform (style x/y), not cx/cy attributes: motion
+  // applied cx/cy motion values end up as CSS geometry properties, which
+  // Chromium supports but Firefox ignores — dots froze at entry in Firefox.
   return (
     <m.rect
       fill={fill}
@@ -96,9 +97,10 @@ function AnimatedRingDot({
       ry={rx}
       stroke={stroke}
       strokeWidth={strokeWidth}
+      style={{ x: animatedX, y: animatedY }}
       width={side}
-      x={rectX}
-      y={rectY}
+      x={-halfExtent}
+      y={-halfExtent}
     />
   );
 }
@@ -209,27 +211,30 @@ export function TooltipDot({
     );
   }
 
+  // Position via CSS transform (style x/y), not cx/cy: see AnimatedRingDot.
   return (
     <g>
       {haloFilterDefs}
       {showHalo && (
         <m.circle
           animate={{ r: haloRadius }}
-          cx={animatedX}
-          cy={animatedY}
+          cx={0}
+          cy={0}
           fill={color}
           fillOpacity={haloOpacity}
           filter={haloFilter}
           initial={{ r: size }}
+          style={{ x: animatedX, y: animatedY }}
           transition={HALO_SPRING}
         />
       )}
       <m.circle
         animate={{ r: size }}
-        cx={animatedX}
-        cy={animatedY}
+        cx={0}
+        cy={0}
         fill={color}
         initial={{ r: size * 0.5 }}
+        style={{ x: animatedX, y: animatedY }}
         transition={HALO_SPRING}
         {...outline}
       />
