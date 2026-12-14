@@ -96,7 +96,7 @@ function FadeScroll({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className="max-h-[26rem] divide-y overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="max-h-[36rem] divide-y overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       onScroll={update}
       ref={ref}
       style={{
