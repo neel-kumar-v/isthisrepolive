@@ -673,7 +673,7 @@ async function fetchStargazers(
 // 10 minutes makes repeat views (back button, re-search, remount) free.
 // Tradeoff: data can be up to TTL stale; key includes auth state because an
 // unauthenticated report lacks star-growth timestamps a token would unlock.
-const REPORT_CACHE_PREFIX = "liveliness:report:v13:"
+const REPORT_CACHE_PREFIX = "liveliness:report:v14:"
 const REPORT_CACHE_TTL_MS = 10 * 60 * 1000
 
 function reportCacheKey(ref: RepoRef, hasToken: boolean): string {
@@ -1251,6 +1251,36 @@ export async function fetchRepoReport(
       range: string
     }
     const queries: MonthQuery[] = []
+    const totals = new Map<string, number>()
+
+    // Past-month search totals are immutable, so cache them in
+    // localStorage forever: depth accumulates across loads (each load
+    // spends its fresh search bucket on the newest still-missing months)
+    // until the full year is exact, token or not.
+    const searchCacheKey = (series: SeriesKey, month: string) =>
+      `liveliness:search:v1:${canonicalFullName.toLowerCase()}:${series}:${month}`
+    const currentMonth = now.toISOString().slice(0, 7)
+    const readCachedTotal = (series: SeriesKey, month: string) => {
+      if (month.slice(0, 7) >= currentMonth) return undefined
+      try {
+        if (typeof localStorage === "undefined") return undefined
+        const raw = localStorage.getItem(searchCacheKey(series, month))
+        if (raw === null) return undefined
+        const value = Number(raw)
+        return Number.isFinite(value) ? value : undefined
+      } catch {
+        return undefined
+      }
+    }
+    const writeCachedTotal = (series: SeriesKey, month: string, total: number) => {
+      try {
+        if (typeof localStorage === "undefined") return
+        localStorage.setItem(searchCacheKey(series, month), String(total))
+      } catch {
+        // Best-effort only.
+      }
+    }
+
     // Month-major, newest month first: if the search bucket empties
     // mid-run, the most recent months (the right edge of the charts) keep
     // exact totals and older months fall back to sampled counts.
@@ -1264,19 +1294,22 @@ export async function fetchRepoReport(
         .toISOString()
         .slice(0, 10)
       for (const def of seriesDefs) {
-        queries.push({
-          series: def.key,
-          monthIndex,
-          range: def.q(point.month, endIso),
-        })
+        const cached = readCachedTotal(def.key, point.month)
+        if (cached !== undefined) {
+          totals.set(`${def.key}:${monthIndex}`, cached)
+        } else {
+          queries.push({
+            series: def.key,
+            monthIndex,
+            range: def.q(point.month, endIso),
+          })
+        }
       }
     }
-
-    const totals = new Map<string, number>()
     let searchRateLimited = false
-    for (let i = 0; i < queries.length; i += 4) {
+    for (let i = 0; i < queries.length; i += 6) {
       if (searchRateLimited || opts?.signal?.aborted) break
-      const chunk = queries.slice(i, i + 4)
+      const chunk = queries.slice(i, i + 6)
       const results = await Promise.allSettled(
         chunk.map((query) => searchQuery(query.range))
       )
@@ -1288,6 +1321,10 @@ export async function fetchRepoReport(
           typeof result.value.data?.total_count === "number"
         ) {
           totals.set(`${query.series}:${query.monthIndex}`, result.value.data.total_count)
+          const point = last12[query.monthIndex]
+          if (point) {
+            writeCachedTotal(query.series, point.month, result.value.data.total_count)
+          }
         } else if (
           result.status === "rejected" &&
           result.reason instanceof GitHubApiError &&
@@ -1307,6 +1344,11 @@ export async function fetchRepoReport(
       }
       warnings.push(
         "Monthly PR and issue counts use GitHub Search totals per month where quota allows, otherwise sampled items"
+      )
+    }
+    if (searchRateLimited && !opts?.token) {
+      warnings.push(
+        "Some monthly issue/PR counts are sampled because the unauthenticated Search quota (10/min) ran out. Add a GitHub token for full 12-month history in one load (past months are then cached automatically)"
       )
     }
 
