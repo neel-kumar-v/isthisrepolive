@@ -13,13 +13,12 @@ import { HeatmapLegend } from "@/components/charts/heatmap/heatmap-legend"
 import { HeatmapTooltip } from "@/components/charts/heatmap/heatmap-tooltip"
 import { HeatmapXAxis } from "@/components/charts/heatmap/heatmap-x-axis"
 import { HeatmapYAxis } from "@/components/charts/heatmap/heatmap-y-axis"
-import { Line } from "@/components/charts/line"
-import { LineChart } from "@/components/charts/line-chart"
 import { PieCenter } from "@/components/charts/pie-center"
 import { PieChart } from "@/components/charts/pie-chart"
 import { PieSlice } from "@/components/charts/pie-slice"
 import { ChartTooltip } from "@/components/charts/tooltip/chart-tooltip"
 import { XAxis } from "@/components/charts/x-axis"
+import { formatCompact, formatNumber } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { DailyPoint, LanguageSlice, RepoReport } from "@/lib/types"
 
@@ -218,7 +217,7 @@ function PullRequestChart({ monthly }: { monthly: RepoReport["monthly"] }) {
   )
 }
 
-function StarGrowthChart({ report }: { report: RepoReport }) {
+function StarHistoryChart({ report }: { report: RepoReport }) {
   const data = useMemo(
     () =>
       report.starGrowth
@@ -226,36 +225,140 @@ function StarGrowthChart({ report }: { report: RepoReport }) {
           date: new Date(point.date),
           stars: point.cumulative,
         }))
-        .filter((point) => !Number.isNaN(point.date.getTime())),
+        .filter((point) => !Number.isNaN(point.date.getTime()))
+        .sort((a, b) => a.date.getTime() - b.date.getTime()),
     [report.starGrowth]
   )
 
+  const deltaByTime = useMemo(() => {
+    const map = new Map<number, number>()
+    data.forEach((point, index) => {
+      const prev = index > 0 ? data[index - 1] : undefined
+      map.set(
+        point.date.getTime(),
+        prev ? point.stars - prev.stars : point.stars
+      )
+    })
+    return map
+  }, [data])
+
+  const stats = useMemo(() => {
+    if (data.length === 0) return null
+    const last = data[data.length - 1]
+    const cumAt = (daysAgo: number): number | null => {
+      const target = last.date.getTime() - daysAgo * 86_400_000
+      let result: number | null = null
+      for (const point of data) {
+        if (point.date.getTime() <= target) result = point.stars
+        else break
+      }
+      return result
+    }
+    const at30 = cumAt(30)
+    const at90 = cumAt(90)
+    return {
+      total: last.stars,
+      delta30: at30 === null ? null : last.stars - at30,
+      delta90: at90 === null ? null : last.stars - at90,
+    }
+  }, [data])
+
   return (
-    <ChartCard
-      className="lg:col-span-2"
-      title="Star growth"
-    >
-      {data.length === 0 ? (
-        <ChartEmpty>Not enough data</ChartEmpty>
+    <ChartCard className="lg:col-span-2" title="Star history">
+      {stats ? (
+        <div className="mb-1 flex flex-wrap justify-end gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span>
+            <span className="font-medium text-foreground tabular-nums">
+              {formatCompact(stats.total)}
+            </span>{" "}
+            stars
+          </span>
+          {stats.delta30 !== null ? (
+            <span>
+              +
+              <span className="font-medium text-foreground tabular-nums">
+                {formatNumber(stats.delta30)}
+              </span>{" "}
+              last 30d
+            </span>
+          ) : null}
+          {stats.delta90 !== null ? (
+            <span>
+              +
+              <span className="font-medium text-foreground tabular-nums">
+                {formatNumber(stats.delta90)}
+              </span>{" "}
+              last 90d
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {data.length >= 2 ? (
+        <div className="[&_svg]:[filter:url(#star-rough)]">
+          <svg aria-hidden="true" className="absolute h-0 w-0">
+            <defs>
+              <filter id="star-rough" x="-5%" y="-5%" width="110%" height="110%">
+                <feTurbulence
+                  baseFrequency="0.02"
+                  numOctaves="2"
+                  result="noise"
+                  seed="7"
+                  type="fractalNoise"
+                />
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.5" />
+              </filter>
+            </defs>
+          </svg>
+          <AreaChart
+            aspectRatio="2.2 / 1"
+            data={data}
+            margin={{ top: 16, right: 12, bottom: 28, left: 4 }}
+          >
+            <Grid horizontal numTicksRows={4} />
+            <Area
+              dataKey="stars"
+              fill="var(--chart-1)"
+              fillOpacity={0.18}
+              stroke="var(--chart-1)"
+              strokeWidth={2.5}
+            />
+            <XAxis numTicks={6} />
+            <ChartTooltip
+              rows={(point) => {
+                const when =
+                  point.date instanceof Date
+                    ? point.date.getTime()
+                    : new Date(String(point.date)).getTime()
+                const delta = deltaByTime.get(when)
+                const rows = [
+                  {
+                    color: "var(--chart-1)",
+                    label: "Stars",
+                    value: Number(point.stars ?? 0),
+                  },
+                ]
+                if (delta !== undefined) {
+                  rows.push({
+                    color: "var(--chart-2)",
+                    label: "Added since previous point",
+                    value: delta,
+                  })
+                }
+                return rows
+              }}
+            />
+          </AreaChart>
+        </div>
       ) : (
-        <LineChart
-          aspectRatio="1.7 / 1"
-          data={data}
-          margin={{ top: 16, right: 12, bottom: 28, left: 4 }}
-        >
-          <Grid horizontal numTicksRows={4} />
-          <Line dataKey="stars" stroke="var(--chart-2)" />
-          <XAxis numTicks={5} />
-          <ChartTooltip
-            rows={(point) => [
-              {
-                color: "var(--chart-2)",
-                label: "Stars",
-                value: Number(point.stars ?? 0),
-              },
-            ]}
-          />
-        </LineChart>
+        <div className="flex h-40 flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-4 text-center">
+          <p className="text-sm text-muted-foreground">
+            Star history needs a GitHub token
+          </p>
+          <p className="text-xs text-muted-foreground">
+            GitHub requires authentication for stargazer timestamps. Add one
+            on the search page and this chart fills in.
+          </p>
+        </div>
       )}
     </ChartCard>
   )
@@ -550,7 +653,7 @@ export function Charts({ report }: { report: RepoReport }) {
   const hasPrIssues = prMonthly.some(
     (m) => m.prOpened + m.prMerged + m.issuesOpened + m.issuesClosed > 0
   )
-  const hasStarGrowth = report.starGrowth.length >= 2
+
   const hasHeatmap = report.daily.some((d) => d.count > 0)
   const hasLanguages =
     report.languages.length > 0 &&
@@ -568,11 +671,9 @@ export function Charts({ report }: { report: RepoReport }) {
           <PullRequestChart monthly={prMonthly} />
         </SectionBoundary>
       ) : null}
-      {hasStarGrowth ? (
-        <SectionBoundary label="Star growth chart">
-          <StarGrowthChart report={report} />
-        </SectionBoundary>
-      ) : null}
+      <SectionBoundary label="Star history chart">
+        <StarHistoryChart report={report} />
+      </SectionBoundary>
       {hasHeatmap ? (
         <SectionBoundary label="Commit heatmap">
           <CommitHeatmap daily={report.daily} />
